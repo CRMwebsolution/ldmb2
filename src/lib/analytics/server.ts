@@ -3,10 +3,16 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { ANALYTICS_SITE_ID } from "./policy";
 
+const DEFAULT_SUPABASE_URL = "https://shxpqufymaxwvwamlmmz.supabase.co";
+
 function required(name: string): string {
-  const value = process.env[name];
+  const value = process.env[name]?.trim();
   if (!value) throw new Error(`Missing server environment variable: ${name}`);
   return value;
+}
+
+function supabaseUrl(): string {
+  return process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL;
 }
 
 export function serverAnalyticsVersion() {
@@ -24,7 +30,7 @@ export function serverLayoutVersion() {
 
 export function analyticsAdminClient(): SupabaseClient {
   return createClient(
-    required("NEXT_PUBLIC_SUPABASE_URL"),
+    supabaseUrl(),
     required("SUPABASE_SERVICE_ROLE_KEY"),
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
@@ -36,7 +42,7 @@ export async function requireAnalyticsAdmin(request: NextRequest) {
   if (!token) return false;
 
   const scoped = createClient(
-    required("NEXT_PUBLIC_SUPABASE_URL"),
+    supabaseUrl(),
     required("NEXT_PUBLIC_SUPABASE_ANON_KEY"),
     {
       global: { headers: { Authorization: `Bearer ${token}` } },

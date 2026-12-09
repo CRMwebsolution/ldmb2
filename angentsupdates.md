@@ -457,3 +457,19 @@
   - `npm run build`: Next.js 16.3.6 production build succeeded across all 29 routes.
 - Confirmed `.env.local` is ignored by Git (`.gitignore:34`).
 - Pushed to `feature/email-notification-list` only; `main` was not merged and no manual production deployment was performed.
+
+## 2026-12-08 9:51 PM EST — Antigravity (Gemini 4 Neon)
+
+### What it did
+
+- Trimmed server-side Supabase environment variables and added the default LDMB Supabase URL fallback (`https://shxpqufymaxwvwamlmmz.supabase.co`, matching `src/lib/supabase/client.ts`) in `src/lib/notifications-server.ts` and `src/lib/analytics/server.ts`.
+- Improved structured server error logging (`code`, `message`, `hint`) on `Subscriber lookup failed` in `src/app/api/notifications/subscribe/route.ts` and pushed to trigger a fresh Vercel preview deployment on `feature/email-notification-list`.
+
+### Database changes
+
+- None.
+
+### Other relevant changes
+
+- Verification run before push: `npx eslint` on changed files (0 errors/warnings), `npm test` (26/26 passed), and `npm run build` (succeeded across all 29 routes).
+- Pushed to `feature/email-notification-list` only; `main` remains untouched and no manual production deployment was performed.

@@ -6,11 +6,16 @@ import { DEFAULT_SITE_ORIGIN } from "@/lib/notifications";
 
 export const DEFAULT_NOTIFICATIONS_WEBHOOK_URL =
   "https://n8n.southernautomate.com/webhook/ldmb-notifications";
+const DEFAULT_SUPABASE_URL = "https://shxpqufymaxwvwamlmmz.supabase.co";
 
 function requiredEnv(name: string): string {
-  const value = process.env[name];
+  const value = process.env[name]?.trim();
   if (!value) throw new Error(`Missing server environment variable: ${name}`);
   return value;
+}
+
+function supabaseUrl(): string {
+  return process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL;
 }
 
 export function notificationsWebhookUrl(): string {
@@ -19,7 +24,7 @@ export function notificationsWebhookUrl(): string {
 
 export function notificationsServiceClient(): SupabaseClient<Database> {
   return createClient<Database>(
-    requiredEnv("NEXT_PUBLIC_SUPABASE_URL"),
+    supabaseUrl(),
     requiredEnv("SUPABASE_SERVICE_ROLE_KEY"),
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
@@ -33,7 +38,7 @@ export async function requireRaceAdminWithUser(
   if (!token) return { ok: false };
 
   const scoped = createClient<Database>(
-    requiredEnv("NEXT_PUBLIC_SUPABASE_URL"),
+    supabaseUrl(),
     requiredEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY"),
     {
       global: { headers: { Authorization: `Bearer ${token}` } },

@@ -64,7 +64,11 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
 
     if (lookupError) {
-      console.error("Subscriber lookup failed", lookupError);
+      console.error("Subscriber lookup failed", {
+        code: lookupError.code,
+        message: lookupError.message,
+        hint: lookupError.hint,
+      });
       return NextResponse.json(
         { error: "Could not save your signup right now. Please try again shortly." },
         { status: 503 },
