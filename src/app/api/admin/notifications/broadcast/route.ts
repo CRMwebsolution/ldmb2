@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   buildUnsubscribeUrl,
+  isValidEmail,
   isValidUuid,
   matchesCampaignAudience,
+  normalizeEmail,
   type NotificationCampaignType,
 } from "@/lib/notifications";
 import {
@@ -52,6 +54,7 @@ export async function POST(request: NextRequest) {
     const raceId = typeof body?.raceId === "string" && isValidUuid(body.raceId) ? body.raceId.trim() : null;
     const eventName = typeof body?.eventName === "string" ? body.eventName.trim().slice(0, 120) : "";
     const eventDate = typeof body?.eventDate === "string" ? body.eventDate.trim().slice(0, 40) : "";
+    const rawTestEmail = typeof body?.testEmail === "string" ? body.testEmail.trim() : "";
 
     if (!subject || subject.length > 200) {
       return NextResponse.json({ error: "Subject is required (max 200 characters)." }, { status: 400 });
@@ -64,6 +67,60 @@ export async function POST(request: NextRequest) {
     }
     if (rawCtaUrl && !ctaUrl) {
       return NextResponse.json({ error: "Button link must start with http:// or https://." }, { status: 400 });
+    }
+
+    const now = new Date().toISOString();
+    const origin = resolveSiteOrigin(request);
+
+    // Test-send mode: sends a single preview email to the specified address without touching subscriber records.
+    if (rawTestEmail) {
+      if (!isValidEmail(rawTestEmail)) {
+        return NextResponse.json({ error: "Please enter a valid test email address." }, { status: 400 });
+      }
+      const testEmail = normalizeEmail(rawTestEmail);
+      const webhookResult = await triggerNotificationWebhook({
+        eventType: "test",
+        siteOrigin: origin,
+        timestamp: now,
+        campaign: {
+          id: "test-preview",
+          type: campaignType,
+          subject,
+          headline,
+          body: messageBody,
+          ctaLabel: ctaLabel || "",
+          ctaUrl: ctaUrl || "",
+          eventName,
+          eventDate,
+        },
+        recipients: [
+          {
+            email: testEmail,
+            firstName: "Track Admin",
+            unsubscribeUrl: `${origin}/events`,
+          },
+        ],
+      });
+
+      if (!webhookResult.ok) {
+        return NextResponse.json(
+          {
+            error: "Could not send test email through n8n.",
+            details: webhookResult.error || "Webhook returned a non-2xx response.",
+          },
+          { status: 502 },
+        );
+      }
+
+      return NextResponse.json(
+        {
+          ok: true,
+          mode: "test",
+          recipientEmail: testEmail,
+          sentAt: now,
+        },
+        { headers: { "cache-control": "private, no-store" } },
+      );
     }
 
     const db = notificationsServiceClient();
@@ -86,9 +143,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const now = new Date().toISOString();
-    const origin = resolveSiteOrigin(request);
-
     const { data: campaignRow, error: insertError } = await db
       .from("notification_campaigns")
       .insert({
@@ -101,6 +155,7 @@ export async function POST(request: NextRequest) {
         race_id: raceId,
         recipient_count: matching.length,
         delivery_status: "queued",
+        trigger_source: "manual",
         created_by: auth.email,
       })
       .select("id")
@@ -148,7 +203,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Campaign was saved in history as failed because the n8n workflow could not be triggered. Make sure the Little Doo n8n workflow is published and has an email credential connected before sending.",
+            "Campaign was saved in history as failed because the n8n workflow could not be triggered.",
           details: note,
           campaignId: campaignRow.id,
           recipientCount: matching.length,
@@ -169,6 +224,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         ok: true,
+        mode: "broadcast",
         campaignId: campaignRow.id,
         recipientCount: matching.length,
         sentAt: now,

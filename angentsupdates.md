@@ -473,3 +473,37 @@
 
 - Verification run before push: `npx eslint` on changed files (0 errors/warnings), `npm test` (26/26 passed), and `npm run build` (succeeded across all 29 routes).
 - Pushed to `feature/email-notification-list` only; `main` remains untouched and no manual production deployment was performed.
+
+## 2026-12-09 2:52 PM EST — Antigravity (Gemini 4 Neon)
+
+### What it did
+
+- Completed the remaining notification and promotion features on `feature/email-notification-list`:
+  - Added calendar-day reminder math, due-trigger evaluation, automatic reminder copy builders, and quick template builders (`race_reminder`, `weather_update`, `promotion`, `results_posted`) in `src/lib/notifications.ts`.
+  - Added the public anon-key fallback (matching `src/lib/supabase/client.ts`) to `src/lib/notifications-server.ts` and `src/lib/analytics/server.ts`, plus `x-ldmb-webhook-secret` signing and timing-safe verification in `src/lib/notifications-server.ts`.
+  - Upgraded `POST /api/admin/notifications/broadcast` (`src/app/api/admin/notifications/broadcast/route.ts`) with Test Email mode (`testEmail` sends a `[TEST]` preview without emailing subscribers) and recorded `trigger_source: "manual"` for live broadcasts.
+  - Added `POST /api/notifications/auto-reminders` (`src/app/api/notifications/auto-reminders/route.ts`) accepting either `x-ldmb-webhook-secret` (for n8n's daily 9:00 AM ET trigger) or an admin Bearer token (for manual dry-run/run from the portal), checking eligible upcoming scheduled races and preventing duplicate sends.
+  - Upgraded `/admin/notifications` (`src/app/admin/notifications/page.tsx`) with 4 quick templates, a live HTML email preview, a Send Test Email bar, and an Auto-Reminders tab (global toggle, days-before lead time, race-day morning alert, per-race `Auto-Remind` toggle buttons, sent badges, and Dry Run / Run Due Now controls).
+  - Expanded unit tests in `tests/notifications.test.mjs` covering auto-reminder date math, trigger rules, and template builders.
+
+### Database changes
+
+- Added migration `supabase/migrations/20261209155500_notification_automation.sql` (committed in source control; **not yet applied** to Supabase `shxpqufymaxwvwamlmmz` because the client auto-cancelled the Supabase MCP DDL confirmation prompt):
+  - Adds `auto_reminders_enabled boolean not null default true` to `public.races` and defaults invite-only scheduled races (`special_label` matching `%invitation%` / `%invite%`) to `false`.
+  - Adds `trigger_source` (`manual`, `auto_lead`, `auto_dayof`, `test`) to `public.notification_campaigns` with partial unique index `notification_campaigns_auto_race_unique` to prevent duplicate automated reminders per race.
+  - Creates single-row `public.notification_settings` (`auto_reminders_enabled`, `remind_days_before`, `remind_day_of`, `updated_at`) with race-admin RLS and `service_role` access.
+- Updated `src/lib/supabase/types.ts` with `races.auto_reminders_enabled`, `notification_campaigns.trigger_source`, and `NotificationSettings`.
+
+### Other relevant changes
+
+- Documented `LDMB_NOTIFICATIONS_WEBHOOK_SECRET` in `.env.example`.
+- Updated and published n8n workflow `Little Doo Mud Bog — Notification List` (`LSyY9qw1E3R6aXyr`, active version `de3573ff-9189-4e47-82af-de8438eb7b3b`):
+  - Removed the unused `Send Email` node and updated the canvas note.
+  - Added `Verify Webhook Secret` (`x-ldmb-webhook-secret`), Resend `/emails/batch` chunking (up to 100 emails/call, 650ms throttle, 3 retries), `[TEST]` preview handling, and `Daily Reminder Check (9 AM ET)` calling `POST https://littledoomudbog.com/api/notifications/auto-reminders`.
+  - Preserved full execution logging (`saveDataSuccessExecution: "all"`, `saveDataErrorExecution: "all"`, `saveManualExecutions: true`, `timezone: "America/New_York"`).
+- Manual setup still required before live testing:
+  1. Run `supabase/migrations/20261209155500_notification_automation.sql` in Supabase SQL Editor (`shxpqufymaxwvwamlmmz`).
+  2. Ensure `LDMB_NOTIFICATIONS_WEBHOOK_SECRET` is set in Vercel (`ldmb`, Production + Preview) matching the `Verify Webhook Secret` node in n8n.
+- Verification run before push: `npx eslint` on all changed files (0 errors/warnings), `npm test` (28/28 passed), `npx tsc --noEmit` (0 errors), and `npm run build` (succeeded across all 30 routes).
+- Confirmed `.env.local` remains gitignored (`.gitignore:34`).
+- Pushed to `feature/email-notification-list` only; `main` was not merged and no manual production deployment was performed.

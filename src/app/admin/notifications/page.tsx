@@ -16,32 +16,69 @@ import {
   AlertCircle,
   CheckCircle2,
   Calendar,
+  Eye,
+  FlaskConical,
+  Clock,
+  CloudRain,
+  Trophy,
+  Megaphone,
+  Save,
+  Play,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
+import { useAuth } from "@/lib/supabase/auth-context";
 import type {
   NotificationCampaign,
+  NotificationSettings,
   NotificationSubscriber,
   Race,
 } from "@/lib/supabase/types";
 import {
+  buildQuickTemplate,
+  calendarDaysBetween,
   DEFAULT_SITE_ORIGIN,
   isValidEmail,
   matchesCampaignAudience,
   normalizeEmail,
   subscribersToCsv,
   type NotificationCampaignType,
+  type QuickTemplateKey,
 } from "@/lib/notifications";
 import { isUpcomingEvent, todayAtTrack } from "@/lib/race-schedule";
 import { formatRaceDate } from "@/lib/race-results";
 
-type ActiveTab = "subscribers" | "broadcast";
+type ActiveTab = "subscribers" | "broadcast" | "automation";
 type StatusFilter = "all" | "subscribed" | "unsubscribed";
 
+const DEFAULT_SETTINGS: NotificationSettings = {
+  id: 1,
+  auto_reminders_enabled: true,
+  remind_days_before: 3,
+  remind_day_of: true,
+  updated_at: "",
+};
+
+function badgeForCampaignType(type: NotificationCampaignType): string {
+  if (type === "event_reminder") return "Event Reminder";
+  if (type === "promotion") return "Track Promotion";
+  return "Little Doo Update";
+}
+
+function triggerLabel(source?: string | null): string {
+  if (source === "auto_lead") return "Auto Lead";
+  if (source === "auto_dayof") return "Auto Race Day";
+  if (source === "test") return "Test";
+  return "Manual";
+}
+
 export default function AdminNotificationsPage() {
+  const { user } = useAuth();
   const [tab, setTab] = useState<ActiveTab>("subscribers");
   const [subscribers, setSubscribers] = useState<NotificationSubscriber[]>([]);
   const [campaigns, setCampaigns] = useState<NotificationCampaign[]>([]);
   const [upcomingRaces, setUpcomingRaces] = useState<Race[]>([]);
+  const [latestResultsRace, setLatestResultsRace] = useState<Race | null>(null);
+  const [settings, setSettings] = useState<NotificationSettings>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
@@ -56,7 +93,7 @@ export default function AdminNotificationsPage() {
   const [adding, setAdding] = useState(false);
   const [subFeedback, setSubFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
-  // Broadcast form
+  // Broadcast form & test send
   const [campaignType, setCampaignType] = useState<NotificationCampaignType>("event_reminder");
   const [selectedRaceId, setSelectedRaceId] = useState("");
   const [subject, setSubject] = useState("");
@@ -64,11 +101,21 @@ export default function AdminNotificationsPage() {
   const [body, setBody] = useState("");
   const [ctaLabel, setCtaLabel] = useState("View Race Schedule");
   const [ctaUrl, setCtaUrl] = useState(`${DEFAULT_SITE_ORIGIN}/events`);
+  const [testEmail, setTestEmail] = useState("");
+  const [sendingTest, setSendingTest] = useState(false);
   const [sending, setSending] = useState(false);
   const [broadcastFeedback, setBroadcastFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
+  // Automation controls
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [runningAuto, setRunningAuto] = useState(false);
+  const [togglingRaceId, setTogglingRaceId] = useState<string | null>(null);
+  const [autoFeedback, setAutoFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  const effectiveTestEmail = testEmail || user?.email || "";
+
   const fetchNotificationData = useCallback(async () => {
-    const [subsRes, campsRes, racesRes] = await Promise.all([
+    const [subsRes, campsRes, racesRes, settingsRes] = await Promise.all([
       supabase
         .from("notification_subscribers")
         .select("*")
@@ -77,22 +124,35 @@ export default function AdminNotificationsPage() {
         .from("notification_campaigns")
         .select("*")
         .order("created_at", { ascending: false })
-        .limit(25),
+        .limit(35),
       supabase
         .from("races")
         .select("*")
-        .eq("show_on_schedule", true)
-        .order("date", { ascending: true }),
+        .order("date", { ascending: false }),
+      supabase
+        .from("notification_settings")
+        .select("*")
+        .eq("id", 1)
+        .maybeSingle(),
     ]);
 
     if (subsRes.error) throw subsRes.error;
     if (campsRes.error) throw campsRes.error;
 
+    const allRaces = racesRes.data || [];
     const todayStr = todayAtTrack();
+    const upcoming = allRaces
+      .filter((race) => race.show_on_schedule && isUpcomingEvent(race, todayStr))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const latestWithResults =
+      allRaces.find((race) => race.published || race.live_results) || null;
+
     return {
       subscribers: subsRes.data || [],
       campaigns: campsRes.data || [],
-      upcomingRaces: (racesRes.data || []).filter((race) => isUpcomingEvent(race, todayStr)),
+      upcomingRaces: upcoming,
+      latestResultsRace: latestWithResults,
+      settings: settingsRes.data || DEFAULT_SETTINGS,
     };
   }, []);
 
@@ -104,10 +164,12 @@ export default function AdminNotificationsPage() {
       setSubscribers(result.subscribers);
       setCampaigns(result.campaigns);
       setUpcomingRaces(result.upcomingRaces);
+      setLatestResultsRace(result.latestResultsRace);
+      setSettings(result.settings);
     } catch (err) {
       console.error("Failed to load notification data:", err);
       setLoadError(
-        "Could not load notification list tables. If this branch's database migration has not been applied to Supabase yet, apply supabase/migrations/20261208200100_email_notification_list.sql first.",
+        "Could not load notification list tables. Make sure both notification SQL migrations have been applied in Supabase.",
       );
     } finally {
       setLoading(false);
@@ -122,13 +184,15 @@ export default function AdminNotificationsPage() {
         setSubscribers(result.subscribers);
         setCampaigns(result.campaigns);
         setUpcomingRaces(result.upcomingRaces);
+        setLatestResultsRace(result.latestResultsRace);
+        setSettings(result.settings);
         setLoadError("");
       })
       .catch((err) => {
         if (!active) return;
         console.error("Failed to load notification data:", err);
         setLoadError(
-          "Could not load notification list tables. If this branch's database migration has not been applied to Supabase yet, apply supabase/migrations/20261208200100_email_notification_list.sql first.",
+          "Could not load notification list tables. Make sure both notification SQL migrations have been applied in Supabase.",
         );
       })
       .finally(() => {
@@ -166,6 +230,16 @@ export default function AdminNotificationsPage() {
     () => subscribers.filter((sub) => matchesCampaignAudience(sub, campaignType)).length,
     [subscribers, campaignType],
   );
+
+  const sentAutoKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const camp of campaigns) {
+      if (camp.race_id && camp.delivery_status === "queued" && camp.trigger_source) {
+        set.add(`${camp.race_id}:${camp.trigger_source}`);
+      }
+    }
+    return set;
+  }, [campaigns]);
 
   function handleExportCsv(onlyActive: boolean) {
     const list = onlyActive
@@ -276,6 +350,29 @@ export default function AdminNotificationsPage() {
     setSubFeedback({ kind: "ok", text: `Removed ${sub.email}.` });
   }
 
+  function applyQuickTemplate(key: QuickTemplateKey) {
+    const nextRace = upcomingRaces.find((r) => r.event_status === "scheduled") || upcomingRaces[0] || null;
+    const draft = buildQuickTemplate(key, {
+      nextRace,
+      latestResultsRace,
+      origin: DEFAULT_SITE_ORIGIN,
+    });
+    setCampaignType(draft.campaignType);
+    setSubject(draft.subject);
+    setHeadline(draft.headline);
+    setBody(draft.body);
+    setCtaLabel(draft.ctaLabel);
+    setCtaUrl(draft.ctaUrl);
+    if (key === "race_reminder" || key === "weather_update") {
+      setSelectedRaceId(nextRace?.id || "");
+    } else if (key === "results_posted") {
+      setSelectedRaceId(latestResultsRace?.id || "");
+    } else {
+      setSelectedRaceId("");
+    }
+    setBroadcastFeedback(null);
+  }
+
   function handlePrefillRace(raceId: string) {
     setSelectedRaceId(raceId);
     const race = upcomingRaces.find((r) => r.id === raceId);
@@ -304,6 +401,72 @@ export default function AdminNotificationsPage() {
     setCtaUrl(`${DEFAULT_SITE_ORIGIN}/events`);
   }
 
+  async function handleSendTestEmail() {
+    setBroadcastFeedback(null);
+
+    if (!subject.trim() || !headline.trim() || !body.trim()) {
+      setBroadcastFeedback({
+        kind: "error",
+        text: "Fill in Subject, Headline, and Message Body before sending a test email.",
+      });
+      return;
+    }
+    if (!isValidEmail(effectiveTestEmail)) {
+      setBroadcastFeedback({
+        kind: "error",
+        text: "Enter a valid email address for the test send.",
+      });
+      return;
+    }
+
+    setSendingTest(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) {
+        throw new Error("Admin session expired. Please sign in again.");
+      }
+
+      const selectedRace = upcomingRaces.find((r) => r.id === selectedRaceId);
+      const response = await fetch("/api/admin/notifications/broadcast", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          campaignType,
+          subject: subject.trim(),
+          headline: headline.trim(),
+          body: body.trim(),
+          ctaLabel: ctaLabel.trim(),
+          ctaUrl: ctaUrl.trim(),
+          raceId: selectedRace?.id || null,
+          eventName: selectedRace ? `${selectedRace.name} Race Night` : "",
+          eventDate: selectedRace?.date || "",
+          testEmail: effectiveTestEmail.trim(),
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || "Could not send test email.");
+      }
+
+      setBroadcastFeedback({
+        kind: "ok",
+        text: `Test email sent to ${data.recipientEmail} (subject prefixed with [TEST]). No subscribers were emailed.`,
+      });
+    } catch (err) {
+      setBroadcastFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Could not send test email.",
+      });
+    } finally {
+      setSendingTest(false);
+    }
+  }
+
   async function handleSendBroadcast(e: React.FormEvent) {
     e.preventDefault();
     setBroadcastFeedback(null);
@@ -320,7 +483,7 @@ export default function AdminNotificationsPage() {
       !window.confirm(
         `Send "${subject.trim()}" to ${matchingRecipientsCount} active subscriber${
           matchingRecipientsCount === 1 ? "" : "s"
-        } via n8n?`,
+        } via n8n/Resend?`,
       )
     ) {
       return;
@@ -361,7 +524,7 @@ export default function AdminNotificationsPage() {
 
       setBroadcastFeedback({
         kind: "ok",
-        text: `Broadcast queued to n8n for ${data.recipientCount} subscriber${
+        text: `Broadcast queued to n8n/Resend for ${data.recipientCount} subscriber${
           data.recipientCount === 1 ? "" : "s"
         }.`,
       });
@@ -376,6 +539,149 @@ export default function AdminNotificationsPage() {
       setSending(false);
     }
   }
+
+  async function handleSaveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setAutoFeedback(null);
+    setSavingSettings(true);
+    try {
+      const now = new Date().toISOString();
+      const { error } = await supabase.from("notification_settings").upsert(
+        {
+          id: 1,
+          auto_reminders_enabled: settings.auto_reminders_enabled,
+          remind_days_before: Math.min(14, Math.max(1, Number(settings.remind_days_before) || 3)),
+          remind_day_of: settings.remind_day_of,
+          updated_at: now,
+        },
+        { onConflict: "id" },
+      );
+      if (error) throw error;
+      setAutoFeedback({ kind: "ok", text: "Saved automatic reminder settings." });
+      await loadAll();
+    } catch (err) {
+      setAutoFeedback({
+        kind: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Could not save settings. Make sure the automation SQL migration has been run in Supabase.",
+      });
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
+  async function handleToggleRaceAutoRemind(race: Race) {
+    setAutoFeedback(null);
+    setTogglingRaceId(race.id);
+    const nextValue = race.auto_reminders_enabled === false;
+    try {
+      const { error } = await supabase
+        .from("races")
+        .update({ auto_reminders_enabled: nextValue })
+        .eq("id", race.id);
+      if (error) throw error;
+      setUpcomingRaces((prev) =>
+        prev.map((row) =>
+          row.id === race.id ? { ...row, auto_reminders_enabled: nextValue } : row,
+        ),
+      );
+      setAutoFeedback({
+        kind: "ok",
+        text: `${race.name} (${race.date}) automatic reminders ${nextValue ? "enabled" : "disabled"}.`,
+      });
+    } catch (err) {
+      setAutoFeedback({
+        kind: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Could not update race auto-reminder setting.",
+      });
+    } finally {
+      setTogglingRaceId(null);
+    }
+  }
+
+  async function handleRunAutoCheck(dryRun: boolean) {
+    setAutoFeedback(null);
+    if (
+      !dryRun &&
+      !window.confirm(
+        "Check for any automatic event reminders due today and send them now to matching subscribers?",
+      )
+    ) {
+      return;
+    }
+
+    setRunningAuto(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) {
+        throw new Error("Admin session expired. Please sign in again.");
+      }
+
+      const response = await fetch("/api/notifications/auto-reminders", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ dryRun }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || "Auto-reminder check failed.");
+      }
+
+      if (data.skipped === "disabled") {
+        setAutoFeedback({
+          kind: "ok",
+          text: "Auto-reminders are currently turned off globally. Nothing was sent.",
+        });
+      } else if (!data.results || data.results.length === 0) {
+        setAutoFeedback({
+          kind: "ok",
+          text: `Checked ${data.checkedRaces ?? 0} scheduled race(s) for ${data.today}: no reminders are due today.`,
+        });
+      } else {
+        const summary = data.results
+          .map(
+            (r: { raceName: string; trigger: string; status: string; recipientCount: number }) =>
+              `${r.raceName} (${triggerLabel(r.trigger)}): ${r.status.replaceAll("_", " ")}${
+                r.recipientCount ? ` (${r.recipientCount} recipients)` : ""
+              }`,
+          )
+          .join(" · ");
+        setAutoFeedback({
+          kind: "ok",
+          text: `${dryRun ? "Dry run" : "Run complete"} for ${data.today}: ${summary}`,
+        });
+        if (!dryRun) await loadAll();
+      }
+    } catch (err) {
+      setAutoFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Could not check automatic reminders.",
+      });
+    } finally {
+      setRunningAuto(false);
+    }
+  }
+
+  const previewParagraphs = useMemo(
+    () =>
+      (body.trim() || "Write your event reminder or track promotion message to see a live preview here.")
+        .split(/\r?\n\r?\n/)
+        .map((para) => para.trim())
+        .filter(Boolean),
+    [body],
+  );
+
+  const todayYmd = todayAtTrack();
 
   const inputStyle = {
     background: "var(--muted)",
@@ -392,7 +698,7 @@ export default function AdminNotificationsPage() {
             Notification List
           </h1>
           <p className="text-xs sm:text-sm mt-1" style={{ color: "var(--muted-fg)" }}>
-            Manage email subscribers and send race reminders or track promotions through n8n.
+            Manage email subscribers, configure automatic race reminders, and send manual promotions via n8n + Resend.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -472,7 +778,7 @@ export default function AdminNotificationsPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b pb-3" style={{ borderColor: "var(--border)" }}>
+      <div className="flex flex-wrap items-center gap-2 border-b pb-3" style={{ borderColor: "var(--border)" }}>
         <button
           type="button"
           onClick={() => setTab("subscribers")}
@@ -497,9 +803,30 @@ export default function AdminNotificationsPage() {
         >
           <Send className="w-3.5 h-3.5" /> Send Reminder / Promo
         </button>
+        <button
+          type="button"
+          onClick={() => setTab("automation")}
+          className="px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          style={{
+            background: tab === "automation" ? "var(--primary)" : "var(--surface)",
+            color: tab === "automation" ? "var(--primary-fg)" : "var(--foreground)",
+            border: "1px solid var(--border)",
+          }}
+        >
+          <Clock className="w-3.5 h-3.5" /> Auto-Reminders
+          <span
+            className={`ml-1 px-1.5 py-0.5 rounded-full text-[10px] ${
+              settings.auto_reminders_enabled
+                ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                : "bg-stone-500/20 text-stone-600 dark:text-stone-300"
+            }`}
+          >
+            {settings.auto_reminders_enabled ? "ON" : "OFF"}
+          </span>
+        </button>
       </div>
 
-      {tab === "subscribers" ? (
+      {tab === "subscribers" && (
         <div className="space-y-4">
           {subFeedback && (
             <div
@@ -742,186 +1069,348 @@ export default function AdminNotificationsPage() {
             )}
           </div>
         </div>
-      ) : (
-        <div className="space-y-6">
-          <div className="rounded-2xl border border-amber-600/30 bg-amber-500/10 p-4 text-xs leading-relaxed">
-            <strong style={{ color: "var(--foreground)" }}>n8n Email Delivery Note:</strong>{" "}
-            <span style={{ color: "var(--muted-fg)" }}>
-              Broadcasts trigger the <strong>Little Doo Mud Bog — Notification List</strong> workflow in n8n&apos;s{" "}
-              <em>website contacts</em> folder. Before sending live campaigns, connect Little Doo&apos;s email
-              credential on the Send Email node in n8n and publish the workflow.
-            </span>
-          </div>
+      )}
 
-          <form
-            onSubmit={handleSendBroadcast}
-            className="rounded-2xl border p-6 space-y-5"
+      {tab === "broadcast" && (
+        <div className="space-y-6">
+          {/* Quick Templates */}
+          <div
+            className="rounded-2xl border p-4 sm:p-5"
             style={{ background: "var(--surface)", borderColor: "var(--border)" }}
           >
-            {broadcastFeedback && (
-              <div
-                role="status"
-                className={`rounded-xl border px-4 py-3 text-xs font-semibold flex items-start gap-2 ${
-                  broadcastFeedback.kind === "ok"
-                    ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
-                }`}
-              >
-                {broadcastFeedback.kind === "ok" ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                )}
-                <span>{broadcastFeedback.text}</span>
-              </div>
-            )}
+            <p className="text-[11px] font-bold uppercase tracking-widest mb-3" style={{ color: "var(--muted-fg)" }}>
+              Quick Templates
+            </p>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {[
+                { key: "race_reminder" as QuickTemplateKey, label: "Race Night Reminder", icon: Calendar },
+                { key: "weather_update" as QuickTemplateKey, label: "Weather / Schedule", icon: CloudRain },
+                { key: "promotion" as QuickTemplateKey, label: "Track Promotion", icon: Megaphone },
+                { key: "results_posted" as QuickTemplateKey, label: "Results Posted", icon: Trophy },
+              ].map((tpl) => {
+                const Icon = tpl.icon;
+                return (
+                  <button
+                    key={tpl.key}
+                    type="button"
+                    onClick={() => applyQuickTemplate(tpl.key)}
+                    className="flex items-center gap-2 px-3 py-2.5 rounded-xl border text-left text-xs font-bold transition-colors hover:border-amber-600/60 cursor-pointer"
+                    style={{ background: "var(--muted)", borderColor: "var(--border)", color: "var(--foreground)" }}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" style={{ color: "var(--primary)" }} />
+                    <span className="truncate">{tpl.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-            <div className="grid md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
-                  Notification Type
-                </label>
-                <select
-                  value={campaignType}
-                  onChange={(e) => setCampaignType(e.target.value as NotificationCampaignType)}
-                  className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
-                  style={inputStyle}
+          <div className="grid xl:grid-cols-12 gap-6 items-start">
+            {/* Composer Form */}
+            <form
+              onSubmit={handleSendBroadcast}
+              className="xl:col-span-7 rounded-2xl border p-5 sm:p-6 space-y-5"
+              style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+            >
+              {broadcastFeedback && (
+                <div
+                  role="status"
+                  className={`rounded-xl border px-4 py-3 text-xs font-semibold flex items-start gap-2 ${
+                    broadcastFeedback.kind === "ok"
+                      ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
+                  }`}
                 >
-                  <option value="event_reminder">Event Reminder (subscribers opted into reminders)</option>
-                  <option value="promotion">Promotion / Special (subscribers opted into promos)</option>
-                  <option value="all">General Track Update (all active subscribers)</option>
-                </select>
-              </div>
+                  {broadcastFeedback.kind === "ok" ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{broadcastFeedback.text}</span>
+                </div>
+              )}
 
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
-                  Pre-fill From Upcoming Race (optional)
-                </label>
-                <div className="relative">
-                  <Calendar
-                    className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                    style={{ color: "var(--muted-fg)" }}
-                  />
+              <div className="grid md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
+                    Notification Type
+                  </label>
                   <select
-                    value={selectedRaceId}
-                    onChange={(e) => handlePrefillRace(e.target.value)}
-                    className="w-full rounded-xl pl-9 pr-3.5 py-2.5 text-sm outline-none"
+                    value={campaignType}
+                    onChange={(e) => setCampaignType(e.target.value as NotificationCampaignType)}
+                    className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
                     style={inputStyle}
                   >
-                    <option value="">Choose an upcoming race to pre-fill...</option>
-                    {upcomingRaces.map((race) => (
-                      <option key={race.id} value={race.id}>
-                        {race.name} ({race.date})
-                      </option>
-                    ))}
+                    <option value="event_reminder">Event Reminder (subscribers opted into reminders)</option>
+                    <option value="promotion">Promotion / Special (subscribers opted into promos)</option>
+                    <option value="all">General Track Update (all active subscribers)</option>
                   </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
+                    Pre-fill From Upcoming Race
+                  </label>
+                  <div className="relative">
+                    <Calendar
+                      className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      style={{ color: "var(--muted-fg)" }}
+                    />
+                    <select
+                      value={selectedRaceId}
+                      onChange={(e) => handlePrefillRace(e.target.value)}
+                      className="w-full rounded-xl pl-9 pr-3.5 py-2.5 text-sm outline-none"
+                      style={inputStyle}
+                    >
+                      <option value="">Choose an upcoming race...</option>
+                      {upcomingRaces.map((race) => (
+                        <option key={race.id} value={race.id}>
+                          {race.name} ({race.date}){race.special_label ? ` — ${race.special_label}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
+                    Email Subject *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={200}
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="e.g., This Saturday: Little Doo Mud Bog Race Night!"
+                    className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                    style={inputStyle}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
+                    Email Banner Headline *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={200}
+                    value={headline}
+                    onChange={(e) => setHeadline(e.target.value)}
+                    placeholder="e.g., Gates Open at 2:00 PM This Saturday"
+                    className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
+                  Message Body *
+                </label>
+                <textarea
+                  required
+                  rows={7}
+                  maxLength={10000}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  placeholder="Write your event reminder, schedule note, or special promotion..."
+                  className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none resize-y"
+                  style={inputStyle}
+                />
+              </div>
+
+              <div className="grid md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
+                    Button Text (optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={ctaLabel}
+                    onChange={(e) => setCtaLabel(e.target.value)}
+                    placeholder="View Race Schedule"
+                    className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                    style={inputStyle}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
+                    Button Link (optional)
+                  </label>
+                  <input
+                    type="url"
+                    maxLength={500}
+                    value={ctaUrl}
+                    onChange={(e) => setCtaUrl(e.target.value)}
+                    placeholder="https://littledoomudbog.com/events"
+                    className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
+
+              {/* Test Send Bar */}
+              <div
+                className="rounded-xl border p-3.5 space-y-2"
+                style={{ background: "var(--muted)", borderColor: "var(--border)" }}
+              >
+                <p className="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5" style={{ color: "var(--muted-fg)" }}>
+                  <FlaskConical className="w-3.5 h-3.5" style={{ color: "var(--primary)" }} /> Send Test Email First
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="email"
+                    value={effectiveTestEmail}
+                    onChange={(e) => setTestEmail(e.target.value)}
+                    placeholder="your@email.com"
+                    className="flex-1 rounded-xl px-3 py-2 text-sm outline-none"
+                    style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--foreground)" }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSendTestEmail}
+                    disabled={sendingTest || sending}
+                    className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer disabled:opacity-50"
+                    style={{ background: "var(--surface)", borderColor: "var(--border)", color: "var(--foreground)" }}
+                  >
+                    <FlaskConical className="w-3.5 h-3.5" />
+                    {sendingTest ? "Sending Test..." : "Send Test"}
+                  </button>
+                </div>
+              </div>
+
+              <div
+                className="pt-4 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <p className="text-xs" style={{ color: "var(--muted-fg)" }}>
+                  Matching audience:{" "}
+                  <strong style={{ color: "var(--foreground)" }}>
+                    {matchingRecipientsCount} active subscriber{matchingRecipientsCount === 1 ? "" : "s"}
+                  </strong>
+                  . Includes a 1-click unsubscribe link per recipient.
+                </p>
+                <button
+                  type="submit"
+                  disabled={sending || sendingTest || matchingRecipientsCount === 0}
+                  className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm cursor-pointer disabled:opacity-50"
+                  style={{ background: "var(--primary)", color: "var(--primary-fg)" }}
+                >
+                  <Send className="w-4 h-4" />
+                  {sending ? "Sending Broadcast..." : "Send Broadcast"}
+                </button>
+              </div>
+            </form>
+
+            {/* Live Email Preview */}
+            <div
+              className="xl:col-span-5 rounded-2xl border overflow-hidden"
+              style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+            >
+              <div
+                className="px-4 py-3 border-b flex items-center justify-between"
+                style={{ borderColor: "var(--border)", background: "var(--muted)" }}
+              >
+                <span className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5" style={{ color: "var(--foreground)" }}>
+                  <Eye className="w-3.5 h-3.5" style={{ color: "var(--primary)" }} /> Live Email Preview
+                </span>
+                <span className="text-[11px] truncate max-w-[60%]" style={{ color: "var(--muted-fg)" }}>
+                  {subject.trim() || "Subject preview"}
+                </span>
+              </div>
+
+              <div className="p-4" style={{ background: "#F7F4EF" }}>
+                <div
+                  className="rounded-xl overflow-hidden border mx-auto"
+                  style={{ maxWidth: 520, background: "#FFFFFF", borderColor: "#E7E5E4", color: "#1C1917" }}
+                >
+                  <div style={{ background: "#0C0A07", padding: "20px 22px", borderBottom: "4px solid #D97706" }}>
+                    <div
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        letterSpacing: "1.5px",
+                        textTransform: "uppercase",
+                        color: "#D97706",
+                        marginBottom: 4,
+                      }}
+                    >
+                      Little Doo Mud Bog &bull; Newport, NC
+                    </div>
+                    <div style={{ fontSize: 20, fontWeight: 900, color: "#FFFFFF", lineHeight: 1.25, marginBottom: 8 }}>
+                      {headline.trim() || "Your Email Headline"}
+                    </div>
+                    <span
+                      style={{
+                        display: "inline-block",
+                        padding: "3px 10px",
+                        borderRadius: 999,
+                        background: "rgba(217,119,6,0.2)",
+                        color: "#FCD34D",
+                        border: "1px solid rgba(217,119,6,0.45)",
+                        fontSize: 10,
+                        fontWeight: 700,
+                        letterSpacing: "0.7px",
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      {badgeForCampaignType(campaignType)}
+                    </span>
+                  </div>
+
+                  <div style={{ padding: "20px 22px 12px 22px", fontSize: 13.5, lineHeight: 1.6, color: "#1C1917" }}>
+                    <p style={{ margin: "0 0 12px 0", fontWeight: 700 }}>Hey Subscriber,</p>
+                    {previewParagraphs.map((para, idx) => (
+                      <p key={idx} style={{ margin: "0 0 12px 0", whiteSpace: "pre-line" }}>
+                        {para}
+                      </p>
+                    ))}
+                    {ctaLabel.trim() && ctaUrl.trim() && (
+                      <div style={{ paddingTop: 4, paddingBottom: 8 }}>
+                        <span
+                          style={{
+                            display: "inline-block",
+                            padding: "10px 18px",
+                            background: "#B45309",
+                            color: "#FFFFFF",
+                            borderRadius: 9,
+                            fontSize: 13,
+                            fontWeight: 700,
+                          }}
+                        >
+                          {ctaLabel.trim()}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      background: "#F5F5F4",
+                      borderTop: "1px solid #E7E5E4",
+                      padding: "14px 22px",
+                      fontSize: 11,
+                      lineHeight: 1.55,
+                      color: "#78716C",
+                    }}
+                  >
+                    <div>
+                      <strong>Little Doo Mud Bog</strong> &bull; Across from 759 Tom Mann Rd, Newport, NC 28570
+                    </div>
+                    <div>Gates Open: 2:00 PM &bull; Racing: 4:00 PM &bull; (252) 342-0865</div>
+                    <div style={{ marginTop: 6, color: "#B45309", fontWeight: 700, textDecoration: "underline" }}>
+                      Manage preferences or unsubscribe
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
-
-            <div className="grid md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
-                  Email Subject *
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={200}
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="e.g., This Saturday: Little Doo Mud Bog Race Night!"
-                  className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
-                  style={inputStyle}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
-                  Email Banner Headline *
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={200}
-                  value={headline}
-                  onChange={(e) => setHeadline(e.target.value)}
-                  placeholder="e.g., Gates Open at 2:00 PM This Saturday"
-                  className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
-                  style={inputStyle}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
-                Message Body *
-              </label>
-              <textarea
-                required
-                rows={7}
-                maxLength={10000}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                placeholder="Write your event reminder, schedule note, or special promotion..."
-                className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none resize-y"
-                style={inputStyle}
-              />
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
-                  Button Text (optional)
-                </label>
-                <input
-                  type="text"
-                  maxLength={80}
-                  value={ctaLabel}
-                  onChange={(e) => setCtaLabel(e.target.value)}
-                  placeholder="View Race Schedule"
-                  className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
-                  style={inputStyle}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "var(--muted-fg)" }}>
-                  Button Link (optional)
-                </label>
-                <input
-                  type="url"
-                  maxLength={500}
-                  value={ctaUrl}
-                  onChange={(e) => setCtaUrl(e.target.value)}
-                  placeholder="https://littledoomudbog.com/events"
-                  className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
-                  style={inputStyle}
-                />
-              </div>
-            </div>
-
-            <div
-              className="pt-4 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              style={{ borderColor: "var(--border)" }}
-            >
-              <p className="text-xs" style={{ color: "var(--muted-fg)" }}>
-                Matching audience:{" "}
-                <strong style={{ color: "var(--foreground)" }}>
-                  {matchingRecipientsCount} active subscriber{matchingRecipientsCount === 1 ? "" : "s"}
-                </strong>
-                . Each email automatically includes a one-click unsubscribe link.
-              </p>
-              <button
-                type="submit"
-                disabled={sending || matchingRecipientsCount === 0}
-                className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm cursor-pointer disabled:opacity-50"
-                style={{ background: "var(--primary)", color: "var(--primary-fg)" }}
-              >
-                <Send className="w-4 h-4" />
-                {sending ? "Sending to n8n..." : "Send Broadcast"}
-              </button>
-            </div>
-          </form>
+          </div>
 
           {/* Campaign History */}
           <div
@@ -952,6 +1441,12 @@ export default function AdminNotificationsPage() {
                         >
                           {camp.campaign_type.replace("_", " ")}
                         </span>
+                        <span
+                          className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"
+                          style={{ background: "rgba(180,83,9,0.12)", color: "var(--primary)" }}
+                        >
+                          {triggerLabel(camp.trigger_source)}
+                        </span>
                       </div>
                       <p className="text-xs mt-1" style={{ color: "var(--muted-fg)" }}>
                         {camp.recipient_count} recipient{camp.recipient_count === 1 ? "" : "s"} ·{" "}
@@ -978,6 +1473,235 @@ export default function AdminNotificationsPage() {
                     </span>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === "automation" && (
+        <div className="space-y-6">
+          {autoFeedback && (
+            <div
+              role="status"
+              className={`rounded-xl border px-4 py-3 text-xs font-semibold flex items-start gap-2 ${
+                autoFeedback.kind === "ok"
+                  ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
+              }`}
+            >
+              {autoFeedback.kind === "ok" ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <span>{autoFeedback.text}</span>
+            </div>
+          )}
+
+          {/* Global Auto-Reminder Settings */}
+          <form
+            onSubmit={handleSaveSettings}
+            className="rounded-2xl border p-5 sm:p-6 space-y-5"
+            style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-black" style={{ color: "var(--foreground)" }}>
+                  Automatic Race Reminder Schedule
+                </h2>
+                <p className="text-xs mt-0.5" style={{ color: "var(--muted-fg)" }}>
+                  n8n checks daily at 9:00 AM Eastern. Cancelled, postponed, and opted-out races are automatically skipped, and duplicate sends are blocked at the database level.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={runningAuto}
+                  onClick={() => handleRunAutoCheck(true)}
+                  className="px-3 py-2 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  style={{ borderColor: "var(--border)", color: "var(--foreground)" }}
+                >
+                  <Eye className="w-3.5 h-3.5" /> Dry Run Today
+                </button>
+                <button
+                  type="button"
+                  disabled={runningAuto}
+                  onClick={() => handleRunAutoCheck(false)}
+                  className="px-3 py-2 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  style={{ borderColor: "var(--border)", color: "var(--primary)" }}
+                >
+                  <Play className="w-3.5 h-3.5" /> {runningAuto ? "Running..." : "Run Due Now"}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid md:grid-cols-3 gap-4">
+              <label
+                className="flex items-start gap-3 rounded-xl border p-4 cursor-pointer"
+                style={{ background: "var(--muted)", borderColor: "var(--border)" }}
+              >
+                <input
+                  type="checkbox"
+                  checked={settings.auto_reminders_enabled}
+                  onChange={(e) =>
+                    setSettings((prev) => ({ ...prev, auto_reminders_enabled: e.target.checked }))
+                  }
+                  className="mt-0.5 accent-amber-600"
+                />
+                <span>
+                  <span className="block text-sm font-bold" style={{ color: "var(--foreground)" }}>
+                    Enable Auto-Reminders
+                  </span>
+                  <span className="block text-xs mt-0.5" style={{ color: "var(--muted-fg)" }}>
+                    Master switch for all scheduled automatic reminders.
+                  </span>
+                </span>
+              </label>
+
+              <div
+                className="rounded-xl border p-4"
+                style={{ background: "var(--muted)", borderColor: "var(--border)" }}
+              >
+                <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--muted-fg)" }}>
+                  Lead Reminder (Days Before)
+                </label>
+                <select
+                  value={settings.remind_days_before}
+                  onChange={(e) =>
+                    setSettings((prev) => ({ ...prev, remind_days_before: Number(e.target.value) }))
+                  }
+                  className="w-full rounded-lg px-3 py-2 text-sm outline-none"
+                  style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--foreground)" }}
+                >
+                  {[1, 2, 3, 4, 5, 6, 7, 10, 14].map((d) => (
+                    <option key={d} value={d}>
+                      {d} day{d === 1 ? "" : "s"} before race night
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <label
+                className="flex items-start gap-3 rounded-xl border p-4 cursor-pointer"
+                style={{ background: "var(--muted)", borderColor: "var(--border)" }}
+              >
+                <input
+                  type="checkbox"
+                  checked={settings.remind_day_of}
+                  onChange={(e) =>
+                    setSettings((prev) => ({ ...prev, remind_day_of: e.target.checked }))
+                  }
+                  className="mt-0.5 accent-amber-600"
+                />
+                <span>
+                  <span className="block text-sm font-bold" style={{ color: "var(--foreground)" }}>
+                    Race-Day Morning Alert
+                  </span>
+                  <span className="block text-xs mt-0.5" style={{ color: "var(--muted-fg)" }}>
+                    Also send an &ldquo;IT&apos;S RACE DAY!&rdquo; email at 9:00 AM on race day.
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs cursor-pointer disabled:opacity-60"
+                style={{ background: "var(--primary)", color: "var(--primary-fg)" }}
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingSettings ? "Saving..." : "Save Reminder Settings"}
+              </button>
+            </div>
+          </form>
+
+          {/* Per-Race Auto-Reminder Controls */}
+          <div
+            className="rounded-2xl border overflow-hidden"
+            style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+          >
+            <div className="px-5 py-4 border-b" style={{ borderColor: "var(--border)" }}>
+              <h2 className="text-base font-black" style={{ color: "var(--foreground)" }}>
+                Upcoming Races — Per-Race Auto-Remind Controls
+              </h2>
+              <p className="text-xs mt-0.5" style={{ color: "var(--muted-fg)" }}>
+                Turn off automatic reminders for private or invitation-only races while keeping normal monthly races automated.
+              </p>
+            </div>
+
+            {upcomingRaces.length === 0 ? (
+              <p className="p-5 text-sm" style={{ color: "var(--muted-fg)" }}>
+                No upcoming races currently on the schedule.
+              </p>
+            ) : (
+              <div className="divide-y" style={{ borderColor: "var(--border)" }}>
+                {upcomingRaces.map((race) => {
+                  const daysAway = calendarDaysBetween(todayYmd, race.date);
+                  const isEnabled = race.auto_reminders_enabled !== false;
+                  const leadSent = sentAutoKeys.has(`${race.id}:auto_lead`);
+                  const dayOfSent = sentAutoKeys.has(`${race.id}:auto_dayof`);
+                  const isScheduled = race.event_status === "scheduled";
+
+                  return (
+                    <div
+                      key={race.id}
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-sm" style={{ color: "var(--foreground)" }}>
+                            {race.name} Race Night
+                          </span>
+                          {race.special_label && (
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                              {race.special_label}
+                            </span>
+                          )}
+                          {!isScheduled && (
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-500/15 text-red-700 dark:text-red-300 capitalize">
+                              {race.event_status} (skipped)
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs mt-1" style={{ color: "var(--muted-fg)" }}>
+                          {formatRaceDate(race.date, {
+                            weekday: "short",
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })}
+                          {daysAway !== null && daysAway >= 0
+                            ? ` · ${daysAway === 0 ? "Today" : `In ${daysAway} day${daysAway === 1 ? "" : "s"}`}`
+                            : ""}
+                          {leadSent ? " · Lead reminder sent" : ""}
+                          {dayOfSent ? " · Race-day reminder sent" : ""}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={togglingRaceId === race.id}
+                          onClick={() => handleToggleRaceAutoRemind(race)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer disabled:opacity-50 ${
+                            isEnabled
+                              ? "border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                              : "border-stone-500/30 bg-stone-500/10 text-stone-600 dark:text-stone-400"
+                          }`}
+                        >
+                          {togglingRaceId === race.id
+                            ? "Updating..."
+                            : isEnabled
+                              ? "Auto-Remind: ON"
+                              : "Auto-Remind: OFF"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

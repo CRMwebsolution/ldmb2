@@ -4,6 +4,8 @@ import { NextRequest } from "next/server";
 import { ANALYTICS_SITE_ID } from "./policy";
 
 const DEFAULT_SUPABASE_URL = "https://shxpqufymaxwvwamlmmz.supabase.co";
+const DEFAULT_SUPABASE_ANON_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNoeHBxdWZ5bWF4d3Z3YW1sbW16Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDY0NzM5NjksImV4cCI6MjA2MjA0OTk2OX0.o2TGdyJOPFgR4pJ2IZlbjk7rOyRXeq6-01zQu1kIGNI";
 
 function required(name: string): string {
   const value = process.env[name]?.trim();
@@ -13,6 +15,10 @@ function required(name: string): string {
 
 function supabaseUrl(): string {
   return process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || DEFAULT_SUPABASE_URL;
+}
+
+function supabaseAnonKey(): string {
+  return process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || DEFAULT_SUPABASE_ANON_KEY;
 }
 
 export function serverAnalyticsVersion() {
@@ -43,7 +49,7 @@ export async function requireAnalyticsAdmin(request: NextRequest) {
 
   const scoped = createClient(
     supabaseUrl(),
-    required("NEXT_PUBLIC_SUPABASE_ANON_KEY"),
+    supabaseAnonKey(),
     {
       global: { headers: { Authorization: `Bearer ${token}` } },
       auth: { persistSession: false, autoRefreshToken: false },

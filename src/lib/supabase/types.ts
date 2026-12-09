@@ -103,6 +103,7 @@ export type Database = {
           published: boolean | null;
           live_results: boolean;
           show_on_schedule: boolean;
+          auto_reminders_enabled?: boolean;
           slug: string | null;
           special_label: string | null;
           working_revision: number;
@@ -118,6 +119,7 @@ export type Database = {
           published?: boolean | null;
           live_results?: boolean;
           show_on_schedule?: boolean;
+          auto_reminders_enabled?: boolean;
           slug?: string | null;
           special_label?: string | null;
           working_revision?: number;
@@ -133,6 +135,7 @@ export type Database = {
           published?: boolean | null;
           live_results?: boolean;
           show_on_schedule?: boolean;
+          auto_reminders_enabled?: boolean;
           slug?: string | null;
           special_label?: string | null;
           working_revision?: number;
@@ -344,6 +347,7 @@ export type Database = {
           race_id: string | null;
           recipient_count: number;
           delivery_status: "queued" | "failed" | "draft" | string;
+          trigger_source?: "manual" | "auto_lead" | "auto_dayof" | "test" | string;
           delivery_note: string | null;
           created_by: string | null;
           sent_at: string | null;
@@ -360,6 +364,7 @@ export type Database = {
           race_id?: string | null;
           recipient_count?: number;
           delivery_status?: string;
+          trigger_source?: string;
           delivery_note?: string | null;
           created_by?: string | null;
           sent_at?: string | null;
@@ -376,6 +381,7 @@ export type Database = {
           race_id?: string | null;
           recipient_count?: number;
           delivery_status?: string;
+          trigger_source?: string;
           delivery_note?: string | null;
           created_by?: string | null;
           sent_at?: string | null;
@@ -390,6 +396,30 @@ export type Database = {
             referencedColumns: ["id"];
           }
         ];
+      };
+      notification_settings: {
+        Row: {
+          id: number;
+          auto_reminders_enabled: boolean;
+          remind_days_before: number;
+          remind_day_of: boolean;
+          updated_at: string;
+        };
+        Insert: {
+          id?: number;
+          auto_reminders_enabled?: boolean;
+          remind_days_before?: number;
+          remind_day_of?: boolean;
+          updated_at?: string;
+        };
+        Update: {
+          id?: number;
+          auto_reminders_enabled?: boolean;
+          remind_days_before?: number;
+          remind_day_of?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
       };
     };
     Views: {
@@ -492,3 +522,4 @@ export type RuleItem = Database["public"]["Tables"]["rules"]["Row"];
 export type SponsorItem = Database["public"]["Tables"]["sponsors"]["Row"];
 export type NotificationSubscriber = Database["public"]["Tables"]["notification_subscribers"]["Row"];
 export type NotificationCampaign = Database["public"]["Tables"]["notification_campaigns"]["Row"];
+export type NotificationSettings = Database["public"]["Tables"]["notification_settings"]["Row"];
