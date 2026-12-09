@@ -11,13 +11,18 @@ export default function PrivacyPage() {
     <header className="mb-10">
       <p className="text-xs font-bold uppercase tracking-widest" style={{ color: "var(--primary)" }}>Little Doo Mud Bog</p>
       <h1 className="text-4xl font-black mt-2">Privacy Policy</h1>
-      <p className="mt-3 text-sm" style={{ color: "var(--muted-fg)" }}>Last updated October 12, 2026</p>
+      <p className="mt-3 text-sm" style={{ color: "var(--muted-fg)" }}>Last updated December 8, 2026</p>
     </header>
 
     <div className="space-y-8 leading-relaxed">
       <section>
         <h2 className="text-xl font-black mb-2">Information you choose to send</h2>
         <p>When you contact the track or upload a gallery submission, we receive the information you deliberately provide so we can respond or review that submission. Do not send information you do not want the track to receive.</p>
+      </section>
+
+      <section>
+        <h2 className="text-xl font-black mb-2">Email notification list</h2>
+        <p>If you join the Little Doo Mud Bog notification list, we store your email address, optional first name, signup page source, and your chosen alert preferences (event reminders and/or promotions) in our private database so we can send race reminders, schedule updates, and track promotions. We do not sell or rent subscriber email addresses. Every notification email includes a one-click link to update your preferences or unsubscribe at any time.</p>
       </section>
 
       <section>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { MapPin, Phone, ExternalLink, Clock, Lock } from "lucide-react";
+import { NotificationSignup } from "@/components/NotificationSignup";
 
 export function Footer() {
   const currentYear = new Date().getFullYear();
@@ -10,9 +11,9 @@ export function Footer() {
       style={{ background: "var(--surface)", borderColor: "var(--border)" }}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-10">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10">
           {/* Brand */}
-          <div>
+          <div className="lg:col-span-4">
             <span
               className="text-2xl font-black tracking-tighter block mb-2"
               style={{ color: "var(--primary)" }}
@@ -39,7 +40,7 @@ export function Footer() {
           </div>
 
           {/* Quick Links */}
-          <div>
+          <div className="lg:col-span-2">
             <h3
               className="text-xs font-bold uppercase tracking-widest mb-4"
               style={{ color: "var(--muted-fg)" }}
@@ -73,7 +74,7 @@ export function Footer() {
           </div>
 
           {/* Contact */}
-          <div>
+          <div className="lg:col-span-3">
             <h3
               className="text-xs font-bold uppercase tracking-widest mb-4"
               style={{ color: "var(--muted-fg)" }}
@@ -117,6 +118,11 @@ export function Footer() {
                 </span>
               </li>
             </ul>
+          </div>
+
+          {/* Email Notification Signup */}
+          <div className="md:col-span-2 lg:col-span-3">
+            <NotificationSignup source="footer" variant="compact" />
           </div>
         </div>
 

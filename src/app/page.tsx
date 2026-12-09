@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Calendar, MapPin, ChevronRight, Trophy, Users, Truck, ShieldCheck, Flag } from "lucide-react";
 import { AnimateIn } from "@/components/AnimateIn";
 import { CountdownTimer } from "@/components/CountdownTimer";
+import { NotificationSignup } from "@/components/NotificationSignup";
 import { supabase } from "@/lib/supabase/client";
 import { Race, ClassCatalog } from "@/lib/supabase/types";
 import { isNextRace, raceStartIso } from "@/lib/race-schedule";
@@ -447,6 +448,19 @@ export default function HomePage() {
               );
             })}
           </div>
+        </div>
+      </section>
+
+      {/* ── Email Notification Signup ─────────────────────────────────────── */}
+      <section
+        id="notifications"
+        className="py-16 px-4 border-t"
+        style={{ background: "var(--muted)", borderColor: "var(--border)" }}
+      >
+        <div className="max-w-5xl mx-auto">
+          <AnimateIn>
+            <NotificationSignup source="home" />
+          </AnimateIn>
         </div>
       </section>
 

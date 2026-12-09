@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   Calendar,
   Layers,
+  Bell,
 } from "lucide-react";
 
 export default function AdminOverviewPage() {
@@ -25,6 +26,7 @@ export default function AdminOverviewPage() {
     results: 0,
     sponsors: 0,
     rules: 0,
+    subscribers: 0,
   });
   const [recentRaces, setRecentRaces] = useState<Race[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,12 +34,13 @@ export default function AdminOverviewPage() {
   useEffect(() => {
     async function loadStats() {
       try {
-        const [racesRes, catalogRes, resultsRes, sponsorsRes, rulesRes] = await Promise.all([
+        const [racesRes, catalogRes, resultsRes, sponsorsRes, rulesRes, subsRes] = await Promise.all([
           supabase.from("races").select("*", { count: "exact" }).order("date", { ascending: false }),
           supabase.from("class_catalog").select("*", { count: "exact" }),
           supabase.from("results").select("*", { count: "exact" }),
           supabase.from("sponsors").select("*", { count: "exact" }),
           supabase.from("class_catalog").select("id", { count: "exact" }).not("rules", "is", null),
+          supabase.from("notification_subscribers").select("id", { count: "exact" }).eq("status", "subscribed"),
         ]);
 
         setCounts({
@@ -46,6 +49,7 @@ export default function AdminOverviewPage() {
           results: resultsRes.count || 0,
           sponsors: sponsorsRes.count || 0,
           rules: rulesRes.count || 0,
+          subscribers: subsRes.count || 0,
         });
 
         if (racesRes.data) {
@@ -64,6 +68,7 @@ export default function AdminOverviewPage() {
   const statCards = [
     { label: "Race Nights", count: counts.races, href: "/admin/races", icon: Flag, desc: "Scheduled & past races" },
     { label: "Contestant Passes", count: counts.results, href: "/admin/results", icon: Trophy, desc: "Logged times & passes" },
+    { label: "Notification List", count: counts.subscribers, href: "/admin/notifications", icon: Bell, desc: "Active email subscribers" },
     { label: "Master Classes", count: counts.catalog, href: "/admin/classes", icon: Truck, desc: "In class catalog" },
     { label: "Class Rules", count: counts.rules, href: "/admin/classes", icon: FileText, desc: "Posted in the catalog" },
     { label: "Sponsors", count: counts.sponsors, href: "/admin/sponsors", icon: Building, desc: "Active & tiers" },
@@ -100,7 +105,7 @@ export default function AdminOverviewPage() {
       </div>
 
       {/* Metrics Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
         {statCards.map((card) => {
           const Icon = card.icon;
           return (

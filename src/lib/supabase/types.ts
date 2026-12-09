@@ -287,6 +287,110 @@ export type Database = {
         };
         Relationships: [];
       };
+      notification_subscribers: {
+        Row: {
+          id: string;
+          email: string;
+          first_name: string | null;
+          status: "subscribed" | "unsubscribed" | string;
+          event_reminders: boolean;
+          promotions: boolean;
+          source: string;
+          unsubscribe_token: string;
+          subscribed_at: string;
+          unsubscribed_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          email: string;
+          first_name?: string | null;
+          status?: string;
+          event_reminders?: boolean;
+          promotions?: boolean;
+          source?: string;
+          unsubscribe_token?: string;
+          subscribed_at?: string;
+          unsubscribed_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          email?: string;
+          first_name?: string | null;
+          status?: string;
+          event_reminders?: boolean;
+          promotions?: boolean;
+          source?: string;
+          unsubscribe_token?: string;
+          subscribed_at?: string;
+          unsubscribed_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      notification_campaigns: {
+        Row: {
+          id: string;
+          campaign_type: "event_reminder" | "promotion" | "all" | string;
+          subject: string;
+          headline: string;
+          body: string;
+          cta_label: string | null;
+          cta_url: string | null;
+          race_id: string | null;
+          recipient_count: number;
+          delivery_status: "queued" | "failed" | "draft" | string;
+          delivery_note: string | null;
+          created_by: string | null;
+          sent_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          campaign_type: string;
+          subject: string;
+          headline: string;
+          body: string;
+          cta_label?: string | null;
+          cta_url?: string | null;
+          race_id?: string | null;
+          recipient_count?: number;
+          delivery_status?: string;
+          delivery_note?: string | null;
+          created_by?: string | null;
+          sent_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          campaign_type?: string;
+          subject?: string;
+          headline?: string;
+          body?: string;
+          cta_label?: string | null;
+          cta_url?: string | null;
+          race_id?: string | null;
+          recipient_count?: number;
+          delivery_status?: string;
+          delivery_note?: string | null;
+          created_by?: string | null;
+          sent_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "notification_campaigns_race_id_fkey";
+            columns: ["race_id"];
+            isOneToOne: false;
+            referencedRelation: "races";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -386,3 +490,5 @@ export type RaceClass = Database["public"]["Tables"]["classes"]["Row"];
 export type RaceResult = Database["public"]["Tables"]["results"]["Row"];
 export type RuleItem = Database["public"]["Tables"]["rules"]["Row"];
 export type SponsorItem = Database["public"]["Tables"]["sponsors"]["Row"];
+export type NotificationSubscriber = Database["public"]["Tables"]["notification_subscribers"]["Row"];
+export type NotificationCampaign = Database["public"]["Tables"]["notification_campaigns"]["Row"];

@@ -8,7 +8,7 @@ const TRACKABLE_EXACT = new Set([
 const SENSITIVE_SEGMENTS = [
   "admin", "api", "contact", "gallery", "privacy", "booking", "checkout",
   "payment", "login", "account", "contract", "customer", "order", "rental",
-  "register", "profile", "upload",
+  "register", "profile", "upload", "unsubscribe",
 ];
 
 export function normalizeAnalyticsPath(input: string): string | null {

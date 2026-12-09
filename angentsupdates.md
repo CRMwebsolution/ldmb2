@@ -422,3 +422,38 @@
 
 - Ranked Linked Racers by total distinct race dates across all years, highest first.
   Racers with the same total sort alphabetically. Each card shows its total event count.
+
+## 2026-12-08 9:27 PM EST — Antigravity (Gemini 4 Neon)
+
+### What it did
+
+- Implemented the email notification list system on branch `feature/email-notification-list` so visitors can sign up for monthly event reminders and track promotions and admins can manage subscribers and send broadcasts via n8n.
+- Added shared validation, spam heuristics, audience matching, email masking, unsubscribe link builder, and formula-neutralized CSV export in `src/lib/notifications.ts`, plus server-only Supabase/admin/webhook helpers in `src/lib/notifications-server.ts`.
+- Added API routes:
+  - `POST /api/notifications/subscribe` (`src/app/api/notifications/subscribe/route.ts`): validates and upserts subscribers into Supabase and triggers the n8n `signup` webhook event without failing signups if email delivery is unavailable.
+  - `GET` / `POST /api/notifications/unsubscribe` (`src/app/api/notifications/unsubscribe/route.ts`): token-based masked preference lookup, per-topic opt-in/opt-out updates, and one-click unsubscribe.
+  - `POST /api/admin/notifications/broadcast` (`src/app/api/admin/notifications/broadcast/route.ts`): race-admin-authenticated broadcast endpoint that queries matching active subscribers, logs each campaign, and posts the recipient payload with individualized unsubscribe links to the n8n webhook.
+- Added public signup UI (`src/components/NotificationSignup.tsx`) to the homepage (`src/app/page.tsx`), events page (`src/app/events/page.tsx`), and footer (`src/components/Footer.tsx`), added `/unsubscribe` (`src/app/unsubscribe/page.tsx`), excluded `/unsubscribe` from first-party heatmap tracking (`src/lib/analytics/policy.ts`), and updated the privacy policy (`src/app/privacy/page.tsx`).
+- Added the Admin Notification List & Broadcast dashboard (`src/app/admin/notifications/page.tsx`) with subscriber stats, search/status filtering, manual add, subscribe/unsubscribe/delete controls, active CSV export, upcoming-race pre-fill composer, and campaign history, linked from `src/app/admin/layout.tsx` and `src/app/admin/page.tsx`.
+- Added 5 focused unit tests in `tests/notifications.test.mjs`.
+
+### Database changes
+
+- Added migration `supabase/migrations/20261208200100_email_notification_list.sql`.
+  - Creates `public.notification_subscribers` (unique normalized email, optional first name, `status`, `event_reminders`, `promotions`, `source`, unique `unsubscribe_token`, timestamps, and status/preference indexes).
+  - Creates `public.notification_campaigns` (campaign type, subject, headline, body, optional CTA label/URL, optional `race_id` FK to `public.races`, recipient count, `delivery_status`, delivery note, creator email, timestamps, and indexes).
+  - Enables RLS on both tables, revokes anonymous access, restricts authenticated access to `is_current_race_admin()`, and grants `service_role` full access for server-side API routes.
+- Updated TypeScript database definitions in `src/lib/supabase/types.ts`.
+- User executed the SQL directly in Supabase project `shxpqufymaxwvwamlmmz`; verified both `public.notification_subscribers` and `public.notification_campaigns` exist with RLS enabled.
+
+### Other relevant changes
+
+- Added optional `LDMB_NOTIFICATIONS_WEBHOOK_URL` to `.env.example` (defaults to `https://n8n.southernautomate.com/webhook/ldmb-notifications`).
+- Created n8n workflow `Little Doo Mud Bog — Notification List` (`LSyY9qw1E3R6aXyr`) in the `website contacts` folder with full execution logging (`saveDataSuccessExecution: "all"`, `saveDataErrorExecution: "all"`, `saveManualExecutions: true`) and `America/New_York` timezone. Left the initial `Send Email` node without credentials per request; user subsequently added an HTTP Request (`resend`) node for Resend email delivery.
+- Verification run before push:
+  - `npm test`: 26/26 passed.
+  - `npx tsc --noEmit`: 0 errors.
+  - `npx eslint` on all new/updated notification files: 0 errors, 0 warnings.
+  - `npm run build`: Next.js 16.3.6 production build succeeded across all 29 routes.
+- Confirmed `.env.local` is ignored by Git (`.gitignore:34`).
+- Pushed to `feature/email-notification-list` only; `main` was not merged and no manual production deployment was performed.

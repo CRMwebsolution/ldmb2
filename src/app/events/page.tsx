@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Clock, DollarSign, MapPin, Flag, FileText, CheckCircle2, AlertCircle } from "lucide-react";
 import { AnimateIn } from "@/components/AnimateIn";
 import { CountdownTimer } from "@/components/CountdownTimer";
+import { NotificationSignup } from "@/components/NotificationSignup";
 import { supabase } from "@/lib/supabase/client";
 import { Race } from "@/lib/supabase/types";
 import { isNextRace, isUpcomingEvent, todayAtTrack, raceStartIso } from "@/lib/race-schedule";
@@ -273,6 +274,17 @@ export default function EventsPage() {
             })}
           </div>
         )}
+      </section>
+
+      {/* Notification Signup */}
+      <section className="mb-12">
+        <AnimateIn>
+          <NotificationSignup
+            source="events"
+            heading="Never Miss a Race Night"
+            description="Sign up for monthly event reminders, weather or schedule changes, and special Little Doo Mud Bog promotions."
+          />
+        </AnimateIn>
       </section>
 
       {/* Past Events */}

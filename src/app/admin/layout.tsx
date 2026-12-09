@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   UserPlus,
   Flame,
+  Bell,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
@@ -28,6 +29,7 @@ const navItems = [
   { href: "/admin/registrations", label: "Contestant Registration", icon: UserPlus },
   { href: "/admin/results", label: "Log Passes & Results", icon: Trophy },
   { href: "/admin/racers", label: "Racer History", icon: ShieldCheck },
+  { href: "/admin/notifications", label: "Notification List", icon: Bell },
   { href: "/admin/heatmaps", label: "Heatmaps", icon: Flame },
   { href: "/admin/classes", label: "Classes & Rules", icon: Truck },
   { href: "/admin/sponsors", label: "Sponsors", icon: Building },
