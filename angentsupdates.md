@@ -522,3 +522,20 @@
 
 - Verification run before push: `npx eslint src/app/events/page.tsx` (0 errors/warnings), `npm test` (28/28 passed), and `npm run build` (succeeded across all 30 routes).
 - Pushed to `feature/email-notification-list` only; `main` remains untouched and no manual production deployment was performed.
+
+## 2026-12-09 3:06 PM EST — Antigravity (Gemini 4 Neon)
+
+### What it did
+
+- Fast-forward merged `feature/email-notification-list` (`08baf8d`) into `main` and pushed `main` to `origin/main`.
+- Includes the complete email notification list system (public signups on Home, Events, and Footer; `/unsubscribe` preference center; `/admin/notifications` subscriber management, CSV export, live preview, quick templates, test sends, manual broadcasts, and auto-reminder controls; `POST /api/notifications/auto-reminders`; shared webhook secret signing; server-side Supabase URL/anon-key fallbacks; and descending Past Races sorting on `/events`).
+
+### Database changes
+
+- None additional in this merge. Verified in Supabase (`shxpqufymaxwvwamlmmz`) that `public.notification_subscribers`, `public.notification_campaigns`, and `public.notification_settings` are live with RLS enabled (corresponding to `20261208200100_email_notification_list.sql` and `20261209155500_notification_automation.sql`).
+
+### Other relevant changes
+
+- Pre-merge verification passed on the merged head (`08baf8d`): `npm test` (28/28 passed), `npx tsc --noEmit` (0 errors), `npx eslint` on changed files (0 errors/warnings), and `npm run build` (succeeded across all 30 routes).
+- Confirmed `.env.local` remains gitignored (`.gitignore:34`).
+- Pushing `main` automatically triggers the connected Vercel production deployment for `ldmb`. No separate manual production deployment command was run.
