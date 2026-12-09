@@ -507,3 +507,18 @@
 - Verification run before push: `npx eslint` on all changed files (0 errors/warnings), `npm test` (28/28 passed), `npx tsc --noEmit` (0 errors), and `npm run build` (succeeded across all 30 routes).
 - Confirmed `.env.local` remains gitignored (`.gitignore:34`).
 - Pushed to `feature/email-notification-list` only; `main` was not merged and no manual production deployment was performed.
+
+## 2026-12-09 3:04 PM EST — Antigravity (Gemini 4 Neon)
+
+### What it did
+
+- Sorted the Past Races list on `/events` (`src/app/events/page.tsx`) descending by date so the most recent past event appears at the top, while keeping Next Event and Upcoming Schedule in their existing ascending order.
+
+### Database changes
+
+- None.
+
+### Other relevant changes
+
+- Verification run before push: `npx eslint src/app/events/page.tsx` (0 errors/warnings), `npm test` (28/28 passed), and `npm run build` (succeeded across all 30 routes).
+- Pushed to `feature/email-notification-list` only; `main` remains untouched and no manual production deployment was performed.

@@ -39,7 +39,9 @@ export default function EventsPage() {
 
   const todayStr = todayAtTrack();
   const upcomingRaces = races.filter((race) => isUpcomingEvent(race, todayStr));
-  const pastRaces = races.filter((race) => !isUpcomingEvent(race, todayStr));
+  const pastRaces = races
+    .filter((race) => !isUpcomingEvent(race, todayStr))
+    .sort((a, b) => b.date.localeCompare(a.date));
   const nextRace = upcomingRaces.find((race) => isNextRace(race, todayStr));
 
   const getStatusBadge = (status: Race["event_status"]) => {
